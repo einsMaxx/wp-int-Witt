@@ -1,3 +1,4 @@
+
 services:
   db:
     image: mariadb:11.8
@@ -22,13 +23,14 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      - "8080:80"
     environment:
       WORDPRESS_DB_HOST: db:3306
       WORDPRESS_DB_NAME: ${DB_NAME}
       WORDPRESS_DB_USER: ${DB_USER}
       WORDPRESS_DB_PASSWORD: ${DB_PASSWORD}
+      WORDPRESS_CONFIG_EXTRA: |
+        define('WP_HOME', 'https://wp.localhost');
+        define('WP_SITEURL', 'https://wp.localhost');
     volumes:
       - ./wordpress/wp-content:/var/www/html/wp-content
 
@@ -38,11 +40,64 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    ports:
-      - "8081:80"
     environment:
       PMA_HOST: db
       PMA_PORT: 3306
+      PMA_ABSOLUTE_URI: https://pma.localhost/
+
+  wiki:
+    image: requarks/wiki:2
+    restart: unless-stopped
+    environment:
+      DB_TYPE: sqlite
+      DB_FILEPATH: /wiki/data/db.sqlite
+    volumes:
+      - wiki_data:/wiki/data
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    environment:
+      GF_SERVER_ROOT_URL: https://grafana.localhost/
+    volumes:
+      - grafana_data:/var/lib/grafana
+
+  npm:
+    image: jc21/nginx-proxy-manager:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "81:81"
+      - "443:443"
+    environment:
+      DB_MYSQL_HOST: npm-db
+      DB_MYSQL_PORT: 3306
+      DB_MYSQL_USER: npm
+      DB_MYSQL_PASSWORD: ${NPM_DB_PASSWORD}
+      DB_MYSQL_NAME: npm
+    volumes:
+      - ./proxy/data:/data
+      - ./proxy/letsencrypt:/etc/letsencrypt
+    depends_on:
+      - npm-db
+
+  npm-db:
+    image: mariadb:10.5
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${NPM_DB_ROOT_PASSWORD}
+      MYSQL_DATABASE: npm
+      MYSQL_USER: npm
+      MYSQL_PASSWORD: ${NPM_DB_PASSWORD}
+    volumes:
+      - npm_db_data:/var/lib/mysql
 
 volumes:
   db_data:
+  wiki_data:
+  grafana_data:
+  npm_db_data:
+
+networks:
+  default:
+    name: wp-net
