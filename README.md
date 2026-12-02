@@ -1,138 +1,142 @@
 # WordPress-Docker-Testumgebung
 
-Lokale WordPress-Testumgebung für die Schulaufgabe im Bereich Git und Docker. Das Projekt verwendet **Docker Compose** mit **WordPress**, **MariaDB** und **phpMyAdmin**. Alle Dienste laufen lokal unter Windows 11 mit Docker Desktop.
+Lokale Testumgebung mit WordPress, MariaDB, phpMyAdmin, Wiki.js, Grafana und Nginx Proxy Manager unter Windows 11 mit Docker Desktop.
 
 ## Voraussetzungen
 
-- Windows 11 mit Docker Desktop (Docker Compose enthalten)
+- Docker Desktop mit Docker Compose
 - Git und Git Bash
-- Freie lokale Ports **8080** und **8081**
+- Freie Ports 80, 81 und 443
+- OpenSSL zur Erstellung eines lokalen Zertifikats
 
-## Projektstruktur
-
-```text
-wp-int-Witt/
-├── docker-compose.yml          # Container und Konfiguration
-├── .env.example                # Vorlage für lokale Zugangsdaten
-├── .gitignore                  # Schließt sensible/lokale Dateien aus
-├── README.md                   # Diese Anleitung
-├── KI_PROMPTS.md               # Dokumentation der KI-Nutzung
-├── wordpress/
-│   └── wp-content/             # WordPress-Inhalte als Bind-Mount
-└── screenshots/
-    ├── wordpress.png
-    ├── wordpress_eingerichtet.png
-    └── phpmyadmin.png
-```
-
-## 1. Installation und Einrichtung
-
-Repository klonen und in den Projektordner wechseln:
+## Installation
 
 ```bash
 git clone https://github.com/einsMaxx/wp-int-Witt.git
 cd wp-int-Witt
-```
-
-Die Vorlage für die Umgebungsvariablen kopieren:
-
-```bash
 cp .env.example .env
 ```
 
-Die Datei `.env` öffnen und **eigene Passwörter** festlegen:
-
-```env
-DB_NAME=wordpress
-DB_USER=wpuser
-DB_PASSWORD=HIER_EIN_EIGENES_PASSWORT_EINTRAGEN
-DB_ROOT_PASSWORD=HIER_EIN_ANDERES_PASSWORT_EINTRAGEN
-```
-
-Die Datei `.env` enthält Zugangsdaten und darf **nicht auf GitHub hochgeladen** oder in eine Abgabe-ZIP aufgenommen werden. Die `.env.example` dient nur als Vorlage.
-
-## 2. Docker-Umgebung starten
-
-Konfiguration prüfen:
+In der Datei `.env` eigene Passwörter für DB_PASSWORD, DB_ROOT_PASSWORD, NPM_DB_PASSWORD und NPM_DB_ROOT_PASSWORD festlegen. Bei einer bestehenden Installation die bisherigen Datenbank-Zugangsdaten beibehalten. Die .env darf nicht veröffentlicht werden.
 
 ```bash
 docker compose config --quiet
-```
-
-Container starten und ihren Status anzeigen:
-
-```bash
 docker compose up -d
 docker compose ps
 ```
 
-Die Datenbank hat einen Healthcheck. WordPress und phpMyAdmin starten abhängig von einer gesunden Datenbankverbindung.
+## Dienste und Netzwerk
 
-## 3. Anwendungen aufrufen
+Alle Container befinden sich im gemeinsamen Docker-Netzwerk `wp-net`.
 
-| Anwendung | Adresse | Zweck |
+| Anwendung | Adresse | Internes Ziel |
 |---|---|---|
-| WordPress | http://localhost:8080 | Website und Administration |
-| WordPress-Administration | http://localhost:8080/wp-admin/ | Beiträge und Einstellungen verwalten |
-| phpMyAdmin | http://localhost:8081 | MariaDB im Browser verwalten |
+| WordPress | https://wp.localhost | wordpress:80 |
+| phpMyAdmin | https://pma.localhost | phpmyadmin:80 |
+| Wiki.js | https://wiki.localhost | wiki:3000 |
+| Grafana | https://grafana.localhost | grafana:3000 |
+| Nginx Proxy Manager | http://localhost:81 | npm:81 |
 
-Bei der ersten WordPress-Anmeldung den Einrichtungsassistenten abschließen und einen eigenen Administratorbenutzer erstellen. Für phpMyAdmin die Werte `DB_USER` und `DB_PASSWORD` aus der lokalen `.env` verwenden.
+Nur Nginx Proxy Manager veröffentlicht Ports am Host (80, 81 und 443). Die Anwendungen sind über ihre Subdomains erreichbar. Der Proxy leitet Anfragen anhand des Domainnamens intern an den jeweiligen Container weiter. Dadurch werden keine zusätzlichen Host-Ports wie 8080 oder 8081 benötigt.
 
-## 4. Datenspeicherung (Persistenz)
+WordPress verwendet MariaDB 11.8. Für Nginx Proxy Manager wird eine separate MariaDB 10.5 eingesetzt.
 
-Die Daten werden auf zwei Arten gespeichert:
+## Reverse Proxy einrichten
 
-- **MariaDB:** Das Docker-Named-Volume `db_data` speichert die Datenbank dauerhaft.
-- **WordPress-Dateien:** Der Ordner `wordpress/wp-content` ist als Bind-Mount mit dem Container verbunden und enthält beispielsweise Plugins, Themes und Uploads.
+Nach dem Start http://localhost:81 öffnen und das Administratorkonto einrichten.
 
-**Durchgeführter Test:** WordPress wurde eingerichtet und ein Testbeitrag veröffentlicht. Danach wurden die Container mit `docker compose restart` neu gestartet. Der Testbeitrag war weiterhin vorhanden. Damit wurde die Datenspeicherung über einen Containerneustart hinweg erfolgreich geprüft.
+Unter Hosts > Proxy Hosts > Add Proxy Host für jede Anwendung einen Eintrag entsprechend der Tabelle erstellen. Als Scheme wird http verwendet. Block Common Exploits und bei Bedarf Websockets Support aktivieren.
 
-Hinweis: Dieser Test belegt die Persistenz beim Neustart. Das Löschen des Datenbank-Volumes würde die gespeicherten Daten entfernen.
+![Proxy Hosts](screenshots/npm_proxy_hosts.png)
 
-## 5. Screenshots
+![Proxy-Konfiguration](screenshots/npm_proxy_config.png)
 
-### WordPress-Installationsassistent
+## HTTPS einrichten
 
-![WordPress-Installationsassistent](screenshots/wordpress.png)
+Für die lokale Umgebung wird ein selbstsigniertes Zertifikat verwendet. Let's Encrypt stellt keine öffentlich vertrauenswürdigen Zertifikate für .localhost aus.
 
-### Eingerichtetes WordPress
+Beispiel zur Erstellung eines neuen Zertifikats in Git Bash:
 
-![Eingerichtetes WordPress-Dashboard](screenshots/wordpress_eingerichtet.png)
+```bash
+openssl req -x509 -nodes -newkey rsa:2048 -days 365 -keyout localhost.key -out localhost.crt -subj "/CN=wp.localhost" -addext "subjectAltName=DNS:wp.localhost,DNS:pma.localhost,DNS:wiki.localhost,DNS:grafana.localhost"
+```
 
-### phpMyAdmin
+Unter Certificates ein Custom Certificate hinzufügen und die Zertifikatsdatei sowie den privaten Schlüssel importieren. Den Schlüssel nicht in Git aufnehmen. Bei jedem Proxy Host im SSL-Reiter das Zertifikat auswählen und Force SSL aktivieren. HTTP-Anfragen werden dadurch auf HTTPS umgeleitet.
 
-![phpMyAdmin](screenshots/phpmyadmin.png)
+![SSL-Konfiguration](screenshots/npm_ssl.png)
 
-## 6. Wichtige Docker-Befehle
+Firefox meldet bei selbstsignierten Zertifikaten eine Zertifikatswarnung. Für die eigene lokale Testumgebung kann nach Prüfung des Zertifikats eine Ausnahme eingerichtet werden.
+
+![Zertifikatswarnung](screenshots/wiki_zertifikatswarnung.png)
+
+## Passwortschutz für phpMyAdmin
+
+Unter Access Lists eine Liste mit dem Namen phpMyAdmin-Schutz erstellen. Unter Authorization einen Benutzer mit eigenem Passwort hinterlegen. Unter Access keine IP-basierte Freigabe konfigurieren und Satisfy Any deaktiviert lassen, damit die Anmeldung erforderlich ist. Anschließend die Access List dem Proxy Host pma.localhost zuweisen.
+
+Beim Aufruf erscheint eine zusätzliche Basic-Auth-Anmeldung. Danach erfolgt die normale Anmeldung an phpMyAdmin mit den Datenbank-Zugangsdaten.
+
+![Passwortabfrage](screenshots/phpmyadmin_auth.png)
+
+## Datenspeicherung
+
+- db_data: WordPress-Datenbank
+- npm_db_data: separate Proxy-Manager-Datenbank
+- wiki_data: Wiki.js-Daten
+- grafana_data: Grafana-Daten
+- wordpress/wp-content: Plugins, Themes und Uploads
+- proxy/data: Proxy-Konfiguration und Laufzeitdaten
+- proxy/letsencrypt: Zertifikatsdaten
+
+Die Proxy-Ordner werden mit .gitkeep im Repository geführt. Laufzeitdaten und Zugangsdaten werden nicht veröffentlicht. Bei einer neuen Installation müssen die Proxy Hosts, Zertifikate und Access Lists wie oben beschrieben eingerichtet werden.
+
+Der bisherige WordPress-Persistenztest zeigte, dass ein Testbeitrag nach einem Containerneustart weiterhin vorhanden war.
+
+## Screenshots und Funktionstests
+
+### Nginx Proxy Manager
+
+![Dashboard](screenshots/npm_dashboard.png)
+
+### WordPress
+
+Die folgenden Bilder dokumentieren die ursprüngliche WordPress-Einrichtung vor der Reverse-Proxy-Erweiterung.
+
+![WordPress-Installation](screenshots/wordpress.png)
+
+![WordPress-Dashboard](screenshots/wordpress_eingerichtet.png)
+
+### Wiki.js
+
+Beim ersten Aufruf erscheint der Einrichtungsassistent. Als Site URL https://wiki.localhost eintragen.
+
+![Wiki-Einrichtung](screenshots/wiki_setup.png)
+
+### Grafana
+
+Grafana ist über die Subdomain erreichbar. Nach der Anmeldung erscheint die Startseite.
+
+![Grafana](screenshots/grafana_https.png)
+
+### Testübersicht
+
+Die Proxy-Host-Übersicht zeigt alle vier Weiterleitungen als Online. Die Screenshots dokumentieren die Basic-Auth-Abfrage, den Wiki-Einrichtungsassistenten und die Grafana-Startseite. Ein aktueller Screenshot von WordPress mit sichtbarer HTTPS-Adresse sowie ein Screenshot von phpMyAdmin nach der Basic-Auth-Anmeldung sind noch zu ergänzen.
+
+## Docker-Befehle
 
 | Befehl | Funktion |
 |---|---|
-| `docker compose up -d` | Container im Hintergrund starten |
+| `docker compose up -d` | Container starten |
 | `docker compose ps` | Containerstatus anzeigen |
-| `docker compose logs --tail=50 db` | MariaDB-Protokoll anzeigen |
+| `docker compose logs --tail=50 npm` | Proxy-Protokoll anzeigen |
 | `docker compose restart` | Container neu starten |
-| `docker compose down` | Container stoppen und entfernen; Datenbank-Volume bleibt erhalten |
+| `docker compose down` | Container stoppen und entfernen |
 
-**Achtung:** `docker compose down -v` entfernt zusätzlich das Datenbank-Volume und kann WordPress-Daten unwiderruflich löschen.
+Achtung: `docker compose down -v` löscht zusätzlich die Named Volumes und damit gespeicherte Daten.
 
-### Fehlerbehebung: Datenbankverbindung
+## GitHub-Workflow
 
-Bei der Meldung `Error establishing a database connection` zuerst prüfen:
-
-1. Existiert die `.env` und sind `DB_NAME`, `DB_USER`, `DB_PASSWORD` und `DB_ROOT_PASSWORD` gesetzt?
-2. Zeigt `docker compose ps` MariaDB als `healthy` an?
-3. Enthält `docker compose logs --tail=50 db` Anmeldefehler?
-
-Bei einer bereits initialisierten MariaDB werden bestehende Benutzerpasswörter durch Änderungen an `.env` **nicht automatisch angepasst**. Vor Änderungen an Volumes müssen vorhandene Daten gesichert werden.
-
-## 7. GitHub-Workflow
-
-Die Entwicklung erfolgte über einen Feature-Branch und einen Pull Request nach `main`. Für `main` wurde ein Ruleset mit verpflichtender Pull-Request-Freigabe eingerichtet. Der Pull Request wurde geprüft, genehmigt und gemergt. Die ergänzte Abschlussdokumentation wurde ebenfalls über einen Pull Request übernommen.
+Die ursprüngliche WordPress-Umgebung wurde über Feature-Branches und Pull Requests entwickelt. Die Reverse-Proxy-Erweiterung erfolgt im Branch `feature/reverse-proxy` und wird über einen Pull Request nach `main` übernommen.
 
 Repository: https://github.com/einsMaxx/wp-int-Witt
 
-> Hinweis zur Schulabgabe: Das ursprüngliche Organisations-Repository lautet `BKUerdingen/wp-int-Witt`. Die Zulässigkeit des persönlichen Repositories als Abgabeort muss gegebenenfalls mit der Lehrkraft geklärt werden.
-
-## 8. Hinweise zur Testumgebung
-
-Diese Konfiguration ist für die **lokale Entwicklung und Schule**, nicht für den produktiven öffentlichen Betrieb vorgesehen. WordPress und phpMyAdmin sind über lokale Host-Ports erreichbar. Zugangsdaten gehören ausschließlich in die lokale `.env`.
+Die Umgebung ist für lokale Schul- und Entwicklungszwecke vorgesehen, nicht für den öffentlichen Produktivbetrieb. Der Abgabeort im persönlichen Repository ist gegebenenfalls mit der Lehrkraft abzustimmen.
