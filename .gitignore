@@ -10,3 +10,9 @@ wordpress/wp-content/uploads/*
 !wordpress/wp-content/plugins/.gitkeep
 !wordpress/wp-content/themes/.gitkeep
 !wordpress/wp-content/uploads/.gitkeep
+# Nginx Proxy Manager
+proxy/data/*
+!proxy/data/.gitkeep
+proxy/letsencrypt/*
+!proxy/letsencrypt/.gitkeep
+proxy/certs/
